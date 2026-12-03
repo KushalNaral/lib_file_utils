@@ -1,5 +1,7 @@
 #include "file_utils.h"
 
+#include <errno.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +150,118 @@ int file_load(const char *filePath, char **content, size_t *length) {
 
   *content = buffer;
   *length = totalRead;
+
+  return 0;
+}
+
+int file_load_numbers(const char *filePath, int **numbers, size_t *length) {
+
+  if (filePath == NULL || numbers == NULL || length == NULL) {
+    return -1;
+  }
+
+  *numbers = NULL;
+  *length = 0;
+
+  char *content = NULL;
+  size_t contentLength = 0;
+
+  if (file_load(filePath, &content, &contentLength) != 0) {
+    return -1;
+  }
+
+  // initial int array
+  size_t capacity = 8;
+  size_t count = 0;
+
+  int *numberArr = malloc(capacity * sizeof(int));
+
+  if (numberArr == NULL) {
+    free(content);
+    return -1;
+  }
+
+  // tracking position in current string
+  char *current = content;
+
+  // parsing
+  while (*current != '\0') {
+    char *end;
+    errno = 0;
+
+    // input to num, how this works is imp here
+    // the current here is the start point for the readable converted int , the
+    // end is where the parsing stopped lets say 123\n456 -> then it reads till
+    // 3 for numberArr[0] then points the end pointer at \n then we continue the
+    // loop again if the end is same as current ie this is in this case
+    // 123\nhello\n456 the hello gets parsed but there is no int conversion so
+    // it gets pointed to here again and then we read this again so here the
+    // current is the end right since the strtol points the end here if this is
+    // missing we have an infinite loop ( i know we can just increase the count
+    // do some shennanigans but i dont know how to yet) then we have the
+    // capacity line right how that works is we define an initial int capacity,
+    // but lets say we reach the limit here since our count is increasing then
+    // we realoc into a new temp var and then make sure the numberArr is the
+    // temp var then finally we for the index(that is count) we add the
+    // converted number there and then point the current into the new line
+    long value = strtol(current, &end, 10);
+
+    if (end == current) {
+
+      if (*current == '\0') {
+        break;
+      }
+
+      if (*current == ' ' || *current == '\t' || *current == '\n' ||
+          *current == '\r') {
+        current++;
+        continue;
+      }
+
+      free(numberArr);
+      free(content);
+      return -1;
+    }
+
+    if (errno == ERANGE || value < INT_MIN || value > INT_MAX) {
+      free(numberArr);
+      free(content);
+      return -1;
+    }
+
+    // we grwo the capacity
+    if (count == capacity) {
+      if (capacity > (size_t)-1 / 2 / sizeof(int)) {
+        free(numberArr);
+        free(content);
+        return -1;
+      }
+
+      capacity *= 2;
+
+      // using temp so that we dont lose original data and have a memory leak in
+      // case when doing numberArr = realloc()
+      int *temp = realloc(numberArr, capacity * sizeof(int));
+
+      if (temp == NULL) {
+        free(numberArr);
+        free(content);
+        return -1;
+      }
+
+      numberArr = temp;
+    }
+
+    numberArr[count] = (int)value;
+    count++;
+
+    current = end;
+  }
+
+  free(content);
+
+  *numbers = numberArr;
+  *length = count;
 
   return 0;
 }
